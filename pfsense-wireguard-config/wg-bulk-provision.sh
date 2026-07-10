@@ -80,7 +80,7 @@ provision_site() {
   if [ -n "$PEER_EXISTS" ]; then
     echo "  [skip] peer exists (id $PEER_EXISTS)"
   else
-    ST=$(C -X POST "$PF/api/v2/vpn/wireguard/peer" -d "{
+    RESP=$(C -X POST "$PF/api/v2/vpn/wireguard/peer" -d "{
       \"enabled\": true,
       \"tun\": \"$TUN\",
       \"descr\": \"$PEER_DESCR\",
@@ -90,8 +90,14 @@ provision_site() {
         {\"address\": \"$MTK_LAN\",      \"mask\": $MTK_LAN_MASK, \"descr\": \"Microtik LAN Network\"},
         {\"address\": \"$TUN_NET\",      \"mask\": 30,            \"descr\": \"Tunnel Network\"}
       ]
-    }" | jq -r '.status')
+    }")
+    ST=$(echo "$RESP" | jq -r '.status')
     echo "  [new]  peer: $ST"
+    if [ "$ST" != "ok" ]; then
+      echo "         api says: $(echo "$RESP" | jq -r '.message // "no detail"')"
+      echo "  !!! peer creation FAILED for $SITE - skipping rest of this site"
+      return 1
+    fi
   fi
 
   # ---------- 3) Apply WireGuard + wait for tun device ----------
@@ -114,17 +120,25 @@ provision_site() {
   if [ -n "$IFID" ]; then
     echo "  [skip] interface exists: $IF_DESCR ($IFID)"
   else
-    IFID=$(C -X POST "$PF/api/v2/interface" -d "{
-      \"if\": \"$TUN\",
-      \"descr\": \"$IF_DESCR\",
-      \"enable\": true,
-      \"typev4\": \"static\",
-      \"ipaddr\": \"$LOCAL_IP\",
-      \"subnet\": 30,
-      \"typev6\": \"none\"
-    }" | jq -r '.data.id // empty')
+    n=0
+    while [ $n -lt 4 ]; do
+      RESP=$(C -X POST "$PF/api/v2/interface" -d "{
+        \"if\": \"$TUN\",
+        \"descr\": \"$IF_DESCR\",
+        \"enable\": true,
+        \"typev4\": \"static\",
+        \"ipaddr\": \"$LOCAL_IP\",
+        \"subnet\": 30,
+        \"typev6\": \"none\"
+      }")
+      IFID=$(echo "$RESP" | jq -r 'if (.data|type)=="object" then (.data.id // empty) else empty end')
+      [ -n "$IFID" ] && break
+      n=$((n+1))
+      echo "  [retry $n/3] interface POST failed: $(echo "$RESP" | jq -r '.message // .status // "unknown"')"
+      sleep 3
+    done
     if [ -z "$IFID" ]; then
-      echo "  !!! interface creation FAILED for $SITE - skipping rest of this site"
+      echo "  !!! interface creation FAILED for $SITE after retries - skipping rest of this site"
       return 1
     fi
     C -X POST "$PF/api/v2/interface/apply" > /dev/null
