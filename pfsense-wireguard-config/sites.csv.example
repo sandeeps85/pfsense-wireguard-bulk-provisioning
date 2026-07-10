@@ -1,0 +1,9 @@
+SITE,DESCR,PORT,PEER_DESCR,PEER_PUB,TUN_NET,LOCAL_IP,REMOTE_IP,MTK_LAN,MTK_LAN_MASK
+SITE1,Site 1 Office MikroTik,51820,Site 1 MikroTik,PASTE_MIKROTIK_PUBKEY_HERE,10.99.99.0,10.99.99.1,10.99.99.2,192.168.88.0,24
+SITE2,Site 2 Office MikroTik,51821,Site 2 MikroTik,PASTE_MIKROTIK_PUBKEY_HERE,10.99.99.4,10.99.99.5,10.99.99.6,192.168.89.0,24
+# Add one row per remote site. Rules:
+# - no commas inside any field
+# - SITE tag: uppercase, no spaces (used to build interface/gateway names)
+# - DESCR must be unique per site (it is the idempotency key for the tunnel)
+# - PORT must be unique per site and covered by your WAN firewall rule
+# - each site gets its own /30: TUN_NET=network, LOCAL_IP=pfSense side, REMOTE_IP=remote side
